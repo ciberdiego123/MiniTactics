@@ -1,0 +1,35 @@
+{
+	// Godot 4.7.2 installed by winget. The _console build prints output into the VS Code terminal.
+	// Must be a full path: godot-tools 2.7.1 replaces the WHOLE value with ${env:VAR} if one is present.
+	"godotTools.editorPath.godot4": "C:\\Users\\ciber\\AppData\\Local\\Microsoft\\WinGet\\Packages\\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\\Godot_v4.7.2-stable_win64_console.exe",
+
+	// Godot 4.7's language server listens on 6005 (Editor Settings > Network > Language Server).
+	// godot-tools 2.7 defaults to 6008, so this must match the editor.
+	"godotTools.lsp.serverPort": 6005,
+	"godotTools.lsp.headless": false,
+	"godotTools.inlayHints.gdscript": true,
+
+	// GUT: "-d" runs tests with Godot's debug flag so errors include stack traces.
+	"gut-extension.additionalOptions": "-d",
+
+	"[gdscript]": {
+		"editor.defaultFormatter": "geequlim.godot-tools",
+		"editor.insertSpaces": false,
+		"editor.tabSize": 4,
+		"editor.detectIndentation": false,
+		"editor.rulers": [100]
+	},
+
+	// Keep Godot's generated files out of search and the explorer.
+	"files.exclude": {
+		"**/*.uid": true,
+		"**/*.import": true,
+		".godot/": true
+	},
+	"search.exclude": {
+		"addons/gut/**": true
+	},
+	"files.watcherExclude": {
+		".godot/**": true
+	}
+}
