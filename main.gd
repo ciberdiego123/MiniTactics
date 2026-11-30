@@ -77,6 +77,28 @@ var dying: Array = []  # {u, t}: units playing their death animation
 var splats: Array = []  # {p, c, t}: fading marks where units fell
 var shake := 0.0
 
+# Board look, generated once in build_board_look()
+var tile_color := {}  # Vector2i -> Color
+var tile_decor := {}  # Vector2i -> Array of {p, k, c, s}
+
+const BG_SHADER := """
+shader_type canvas_item;
+void fragment() {
+	vec3 col = mix(vec3(0.17, 0.21, 0.30), vec3(0.05, 0.06, 0.09), UV.y);
+	float glow = 1.0 - smoothstep(0.0, 0.6, length((UV - vec2(0.5, 0.47)) * vec2(1.0, 1.5)));
+	col += vec3(0.10, 0.12, 0.09) * glow;
+	COLOR = vec4(col, 1.0);
+}
+"""
+
+const VIGNETTE_SHADER := """
+shader_type canvas_item;
+void fragment() {
+	float d = length((UV - 0.5) * vec2(1.0, 0.8));
+	COLOR = vec4(0.0, 0.0, 0.0, smoothstep(0.38, 0.8, d) * 0.6);
+}
+"""
+
 var info_label: Label
 var log_label: Label
 var center_label: Label
@@ -94,6 +116,8 @@ func _ready() -> void:
 	add_unit(Unit.new("Luma", 0, "mage", Color(0.65, 0.35, 0.9), 28, ["Firebolt", "Mend"], Vector2i(9, 7)))
 	add_unit(Unit.new("Glob", 1, "slime", Color(0.2, 0.75, 0.7), 26, ["Bite"], Vector2i(0, 3)))
 	add_unit(Unit.new("Fizz", 1, "spitter", Color(0.95, 0.55, 0.2), 20, ["Spit"], Vector2i(3, 0)))
+	build_board_look()
+	build_backdrop()
 	build_ui()
 	log_msg("Defeat all slimes! Click blue tiles to move, pick a spell (A/Z) then click a target.")
 	start_turn()
@@ -426,8 +450,59 @@ func on_click(g: Vector2i) -> void:
 
 # ---------------------------------------------------------------- UI
 
+func build_board_look() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1337  # same look every game
+	var flower_cols := [Color(1, 1, 1), Color(1, 0.88, 0.35), Color(1, 0.6, 0.75), Color(0.75, 0.65, 1)]
+	for y in H:
+		for x in W:
+			var g := Vector2i(x, y)
+			var c := Color(0.36, 0.62, 0.33) if (x + y) % 2 == 0 else Color(0.33, 0.58, 0.31)
+			c = c.lerp(Color(0.46, 0.6, 0.28), rng.randf() * 0.35)  # some drier, yellower patches
+			c = c.darkened(rng.randf() * 0.06)
+			c = c.lightened(clampf(0.12 - (x + y) * 0.012, 0.0, 0.12))  # soft light from the back
+			tile_color[g] = c
+			var items := []
+			if not obstacles.has(g):
+				for i in rng.randi_range(0, 3):
+					# Random point inside the diamond, kept away from its edges.
+					var a := rng.randf_range(-0.33, 0.33)
+					var b := rng.randf_range(-0.33, 0.33)
+					var p := g2s(g) + Vector2((a - b) * TW * 0.5, (a + b) * TH * 0.5)
+					var roll := rng.randf()
+					var d := {"p": p, "s": rng.randf_range(0.8, 1.25)}
+					if roll < 0.6:
+						d["k"] = "tuft"
+						d["c"] = c.darkened(0.25) if rng.randf() < 0.5 else c.lightened(0.2)
+					elif roll < 0.85:
+						d["k"] = "flower"
+						d["c"] = flower_cols[rng.randi() % flower_cols.size()]
+					else:
+						d["k"] = "pebble"
+						d["c"] = Color(0.6, 0.6, 0.62).darkened(rng.randf() * 0.2)
+					items.append(d)
+			tile_decor[g] = items
+
+
+func build_backdrop() -> void:
+	# Gradient background behind the board, vignette in front of it. Both stay still during screen shake.
+	for spec in [[-1, BG_SHADER], [1, VIGNETTE_SHADER]]:
+		var layer := CanvasLayer.new()
+		layer.layer = spec[0]
+		add_child(layer)
+		var rect := ColorRect.new()
+		rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var mat := ShaderMaterial.new()
+		mat.shader = Shader.new()
+		mat.shader.code = spec[1]
+		rect.material = mat
+		layer.add_child(rect)
+
+
 func build_ui() -> void:
 	var layer := CanvasLayer.new()
+	layer.layer = 2
 	add_child(layer)
 	info_label = Label.new()
 	info_label.position = Vector2(16, 12)
@@ -561,13 +636,19 @@ func _draw() -> void:
 		return
 	var u = current()
 	var acting := hero_can_act()
+	draw_board_base()
 	for y in H:
 		for x in W:
 			var g := Vector2i(x, y)
 			if obstacles.has(g):
 				continue
 			var c := g2s(g)
-			draw_colored_polygon(diamond(c), Color(0.36, 0.62, 0.33) if (x + y) % 2 == 0 else Color(0.32, 0.56, 0.3))
+			var dm := diamond(c)
+			draw_colored_polygon(dm, tile_color[g])
+			# Light catches the two back edges of each tile.
+			draw_polyline(PackedVector2Array([dm[3], dm[0], dm[1]]), Color(1, 1, 0.9, 0.07), 1.5)
+			for d in tile_decor[g]:
+				draw_decor(d)
 			if acting:
 				if selected_spell == "" and reachable.has(g) and g != u.pos:
 					draw_colored_polygon(diamond(c, 0.82), Color(0.3, 0.55, 1, 0.55))
@@ -575,7 +656,7 @@ func _draw() -> void:
 					draw_colored_polygon(diamond(c, 0.82), Color(1, 0.45, 0.3, 0.45))
 			var outline := diamond(c)
 			outline.append(outline[0])
-			draw_polyline(outline, Color(0, 0, 0, 0.15), 1.0)
+			draw_polyline(outline, Color(0, 0, 0, 0.1), 1.0)
 	if in_bounds(hover) and not obstacles.has(hover):
 		var hl := diamond(g2s(hover))
 		hl.append(hl[0])
@@ -625,13 +706,67 @@ func _draw() -> void:
 		draw_string(font, f["pos"] - Vector2(30, 0), f["text"], HORIZONTAL_ALIGNMENT_CENTER, 60, 22, col)
 
 
+# Drop shadow and earthy sides under the board, so it reads as a raised slab.
+func draw_board_base() -> void:
+	var hw := TW * 0.5
+	var hh := TH * 0.5
+	var top := g2s(Vector2i(0, 0)) + Vector2(0, -hh)
+	var right := g2s(Vector2i(W - 1, 0)) + Vector2(hw, 0)
+	var bottom := g2s(Vector2i(W - 1, H - 1)) + Vector2(0, hh)
+	var left := g2s(Vector2i(0, H - 1)) + Vector2(-hw, 0)
+	var sd := Vector2(0, 34)
+	draw_colored_polygon(PackedVector2Array([top + sd, right + sd + Vector2(14, 0), bottom + sd + Vector2(0, 8), left + sd - Vector2(14, 0)]), Color(0, 0, 0, 0.25))
+	var depth := Vector2(0, 18)
+	var lip := Vector2(0, 4)
+	for i in W:  # front-right side (x = W-1)
+		var c := g2s(Vector2i(W - 1, i))
+		var a := c + Vector2(hw, 0)
+		var b := c + Vector2(0, hh)
+		draw_colored_polygon(PackedVector2Array([a, b, b + depth, a + depth]), Color(0.33, 0.23, 0.16))
+		draw_colored_polygon(PackedVector2Array([a, b, b + lip, a + lip]), tile_color[Vector2i(W - 1, i)].darkened(0.35))
+		draw_line(a + depth * 0.6, b + depth * 0.6, Color(0.27, 0.19, 0.13), 1.5)
+	for i in H:  # front-left side (y = H-1)
+		var c := g2s(Vector2i(i, H - 1))
+		var a := c + Vector2(-hw, 0)
+		var b := c + Vector2(0, hh)
+		draw_colored_polygon(PackedVector2Array([a, b, b + depth, a + depth]), Color(0.43, 0.31, 0.21))
+		draw_colored_polygon(PackedVector2Array([a, b, b + lip, a + lip]), tile_color[Vector2i(i, H - 1)].darkened(0.2))
+		draw_line(a + depth * 0.6, b + depth * 0.6, Color(0.36, 0.26, 0.18), 1.5)
+
+
+func draw_decor(d: Dictionary) -> void:
+	var p: Vector2 = d["p"]
+	var s: float = d["s"]
+	var c: Color = d["c"]
+	match d["k"]:
+		"tuft":
+			var sway := sin(time * 2.0 + p.x * 0.07) * 1.2
+			for tip in [Vector2(-3, -5), Vector2(0, -7), Vector2(3, -5)]:
+				draw_line(p, p + tip * s + Vector2(sway, 0), c, 1.5)
+		"flower":
+			draw_line(p, p + Vector2(0, -4) * s, Color(0.2, 0.42, 0.2), 1.0)
+			var f := p + Vector2(0, -5) * s
+			for o in [Vector2(-1.6, 0), Vector2(1.6, 0), Vector2(0, -1.4), Vector2(0, 1.4)]:
+				draw_circle(f + o * s, 1.5 * s, c)
+			draw_circle(f, 1.0 * s, Color(1, 0.8, 0.2))
+		"pebble":
+			ellipse(p, 3.0 * s, 2.0 * s, c)
+			draw_circle(p + Vector2(-0.8, -0.6) * s, 0.9 * s, c.lightened(0.35))
+
+
 func draw_rock(c: Vector2) -> void:
 	var lift := Vector2(0, -18)
 	var hw := TW * 0.5
 	var hh := TH * 0.5
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-hw, 0) + lift, c + Vector2(-hw, 0), c + Vector2(0, hh), c + Vector2(0, hh) + lift]), Color(0.38, 0.38, 0.42))
 	draw_colored_polygon(PackedVector2Array([c + Vector2(hw, 0) + lift, c + Vector2(hw, 0), c + Vector2(0, hh), c + Vector2(0, hh) + lift]), Color(0.3, 0.3, 0.34))
-	draw_colored_polygon(diamond(c + lift), Color(0.55, 0.55, 0.6))
+	var topf := diamond(c + lift)
+	draw_colored_polygon(topf, Color(0.55, 0.55, 0.6))
+	# Lit back edges, a crack and a patch of moss.
+	draw_polyline(PackedVector2Array([topf[3], topf[0], topf[1]]), Color(0.78, 0.78, 0.82), 1.5)
+	draw_polyline(PackedVector2Array([topf[2], topf[3], c + Vector2(-hw, 0)]), Color(0.25, 0.25, 0.28), 1.0)
+	draw_polyline(PackedVector2Array([c + lift + Vector2(-6, -4), c + lift + Vector2(-1, 1), c + lift + Vector2(5, -1)]), Color(0.4, 0.4, 0.45), 1.0)
+	ellipse(c + lift + Vector2(8, 4), 7, 3, Color(0.35, 0.55, 0.3, 0.85))
 
 
 # death: 1 = alive, falls to 0 while the death animation plays.
@@ -655,17 +790,26 @@ func draw_unit(un, is_current: bool, death := 1.0) -> void:
 	var bob := sin(time * 3.0 + un.pos.x) * 1.5
 	var col: Color = un.color.lerp(Color.WHITE, clampf(un.flash / 0.3, 0, 1) * 0.8)
 	var dark := col.darkened(0.4)
+	var outline_col := col.darkened(0.6)
+	var rim_col := col.lightened(0.45)  # light comes from the upper left
 	var head := p + Vector2(0, -20 + bob)
 	match un.kind:
 		"knight":
 			draw_line(head + Vector2(13, 6), head + Vector2(22, -20), Color(0.85, 0.87, 0.92), 3.0)
 			draw_line(head + Vector2(9, 0), head + Vector2(19, 2), Color(0.6, 0.45, 0.2), 3.0)
 			draw_circle(head, 14, col)
+			draw_arc(head, 14, 0, TAU, 28, outline_col, 1.5)
+			draw_arc(head, 11.5, PI * 0.7, PI * 1.15, 8, rim_col, 2.5)
 			draw_rect(Rect2(head + Vector2(-12, -8), Vector2(24, 9)), Color(0.75, 0.78, 0.85))
+			draw_line(head + Vector2(-12, -8), head + Vector2(12, -8), Color(0.95, 0.96, 1.0), 1.5)
 			draw_rect(Rect2(head + Vector2(-8, -5), Vector2(16, 3)), Color(0.1, 0.1, 0.15))
 		"mage":
 			draw_circle(head, 13, col)
-			draw_colored_polygon(PackedVector2Array([head + Vector2(-15, -7), head + Vector2(15, -7), head + Vector2(5, -36)]), dark)
+			draw_arc(head, 13, 0, TAU, 28, outline_col, 1.5)
+			draw_arc(head, 10.5, PI * 0.7, PI * 1.15, 8, rim_col, 2.5)
+			var hat := PackedVector2Array([head + Vector2(-15, -7), head + Vector2(15, -7), head + Vector2(5, -36)])
+			draw_colored_polygon(hat, dark)
+			draw_line(hat[0], hat[2], col.lightened(0.15), 1.5)
 			draw_circle(head + Vector2(1, -17), 2.5, Color(1, 0.9, 0.4))
 			draw_circle(head + Vector2(-4, 0), 2.5, Color.WHITE)
 			draw_circle(head + Vector2(4, 0), 2.5, Color.WHITE)
@@ -680,6 +824,14 @@ func draw_unit(un, is_current: bool, death := 1.0) -> void:
 				var a := PI * i / 16.0
 				pts.append(base + Vector2(cos(a) * 17 / squish, sin(a) * 4))
 			draw_colored_polygon(pts, col)
+			var loop := pts.duplicate()
+			loop.append(pts[0])
+			draw_polyline(loop, outline_col, 1.5)
+			var rim := PackedVector2Array()
+			for i in 7:
+				var a := PI * 1.12 + PI * 0.3 * i / 6.0
+				rim.append(base + Vector2(cos(a) * 13.5 / squish, sin(a) * 16 * squish))
+			draw_polyline(rim, rim_col, 2.0)
 			ellipse(base + Vector2(-7, -14 * squish), 3, 2, Color(1, 1, 1, 0.6))
 			var eye := base + Vector2(0, -9 * squish)
 			draw_circle(eye + Vector2(-5, 0), 3.5, Color.WHITE)
