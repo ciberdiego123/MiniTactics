@@ -9,6 +9,10 @@ const TW := 64.0
 const TH := 32.0
 const ORIGIN := Vector2(640, 190)
 const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+# Spell hotkeys: first letters of the top row on an AZERTY keyboard.
+# Uses the layout-aware keycode, so it matches the printed key labels.
+const SPELL_KEYS := [KEY_A, KEY_Z, KEY_E]
+const SPELL_KEY_NAMES := ["A", "Z", "E"]
 
 const SPELLS := {
 	"Slash":    {"ap": 3, "min": 1, "max": 1, "amt": [9, 13], "heal": false},
@@ -78,7 +82,7 @@ func _ready() -> void:
 	add_unit(Unit.new("Glob", 1, "slime", Color(0.2, 0.75, 0.7), 26, ["Bite"], Vector2i(0, 3)))
 	add_unit(Unit.new("Fizz", 1, "spitter", Color(0.95, 0.55, 0.2), 20, ["Spit"], Vector2i(3, 0)))
 	build_ui()
-	log_msg("Defeat all slimes! Click blue tiles to move, pick a spell (1/2) then click a target.")
+	log_msg("Defeat all slimes! Click blue tiles to move, pick a spell (A/Z) then click a target.")
 	start_turn()
 
 
@@ -293,8 +297,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				selected_spell = ""
 				refresh_ui()
-			KEY_1, KEY_2, KEY_3:
-				var i: int = event.keycode - KEY_1
+			KEY_A, KEY_Z, KEY_E:
+				var i: int = SPELL_KEYS.find(event.keycode)
 				if i < current().spells.size():
 					select_spell(current().spells[i])
 	elif event is InputEventMouseButton and event.pressed and hero_can_act():
@@ -364,7 +368,7 @@ func build_ui() -> void:
 	help.position = Vector2(960, 12)
 	help.add_theme_font_size_override("font_size", 13)
 	help.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
-	help.text = "Left click: move / cast\n1, 2: select spell\nRight click / Esc: cancel\nSpace: end turn"
+	help.text = "Left click: move / cast\nA, Z: select spell\nRight click / Esc: cancel\nSpace: end turn"
 	layer.add_child(help)
 
 
@@ -383,7 +387,7 @@ func refresh_ui() -> void:
 		for i in u.spells.size():
 			var sn: String = u.spells[i]
 			var b := Button.new()
-			b.text = "%s%d: %s (%d AP)" % ["* " if sn == selected_spell else "", i + 1, sn, SPELLS[sn]["ap"]]
+			b.text = "%s%s: %s (%d AP)" % ["* " if sn == selected_spell else "", SPELL_KEY_NAMES[i], sn, SPELLS[sn]["ap"]]
 			b.focus_mode = Control.FOCUS_NONE
 			b.disabled = u.ap < SPELLS[sn]["ap"]
 			b.pressed.connect(select_spell.bind(sn))

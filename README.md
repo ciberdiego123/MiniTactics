@@ -50,7 +50,7 @@ was installed with `winget install GodotEngine.GodotEngine`.
 | Input | Action |
 |---|---|
 | Left click | Move to a blue tile / cast on a target |
-| 1, 2 | Select a spell (tiles in range turn red) |
+| A, Z | Select the first / second spell (tiles in range turn red) |
 | Right click / Esc | Cancel spell |
 | Space | End turn |
 | R | Restart after the game ends |
