@@ -58,6 +58,16 @@ was installed with `winget install GodotEngine.GodotEngine`.
 Hover over a reachable tile to preview the path. The left panel shows the round,
 the active unit's AP/MP and the turn order. The combat log is at the bottom.
 
+## Tests
+
+Unit tests use [GUT](https://github.com/bitwes/Gut) and live in `test/`. They cover the grid
+helpers, movement and pathfinding, and spell range and AP rules.
+
+- **Windows:** double-click `Run tests.bat`.
+- **Any platform:** `godot --headless --path . -s res://addons/gut/gut_cmdln.gd`
+  (on a fresh checkout, run `godot --headless --path . --import` once first).
+- **In the editor:** open the **GUT** panel at the bottom and click **Run All**.
+
 ## Project layout
 
 | File | Purpose |
@@ -66,5 +76,8 @@ the active unit's AP/MP and the turn order. The combat log is at the bottom.
 | `main.tscn` | Main scene (a single node running `main.gd`) |
 | `project.godot` | Godot project settings (1280x720, Compatibility renderer) |
 | `Play.bat` / `Open in Godot.bat` | Windows launchers |
+| `test/` | Unit tests (GUT) |
+| `addons/gut/` | [GUT](https://github.com/bitwes/Gut) 9.7.1 test framework (MIT) |
+| `Run tests.bat` | Runs the tests from the command line |
 
 All drawing is done in code, so you can swap in sprites later without changing the game logic.
