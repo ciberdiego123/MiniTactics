@@ -1,5 +1,7 @@
 # Mini Tactics
 
+[![CI](https://github.com/ciberdiego123/MiniTactics/actions/workflows/ci.yml/badge.svg)](https://github.com/ciberdiego123/MiniTactics/actions/workflows/ci.yml)
+
 A small turn-based tactics game on an isometric grid, inspired by games like Dofus.
 Built with **Godot 4.7**. Everything is drawn in code, so there are no asset files.
 
@@ -70,6 +72,16 @@ victory and defeat, and turn order. Game rules roll dice with their own seedable
   (on a fresh checkout, run `godot --headless --path . --import` once first).
 - **In the editor:** open the **GUT** panel at the bottom and click **Run All**.
 
+## Continuous integration
+
+A GitHub Actions workflow (`.github/workflows/ci.yml`) runs on every pull request and every
+push to `main`:
+
+1. **Compile and test:** checks that every script compiles, runs the unit tests, then runs a
+   smoke test (`ci/smoke_autoplay.gd`) that loads the real game and auto-plays a full match.
+2. **Build:** exports the game for Windows and Linux with the presets in `export_presets.cfg`.
+   The builds are attached to the workflow run as downloadable artifacts.
+
 ## Project layout
 
 | File | Purpose |
@@ -81,5 +93,8 @@ victory and defeat, and turn order. Game rules roll dice with their own seedable
 | `test/` | Unit tests (GUT) |
 | `addons/gut/` | [GUT](https://github.com/bitwes/Gut) 9.7.1 test framework (MIT) |
 | `Run tests.bat` | Runs the tests from the command line |
+| `.github/workflows/ci.yml` | CI: compile check, tests, smoke test, Windows and Linux builds |
+| `ci/` | CI helpers: Godot installer script and the auto-play smoke test |
+| `export_presets.cfg` | Export settings for the Windows and Linux builds |
 
 All drawing is done in code, so you can swap in sprites later without changing the game logic.
