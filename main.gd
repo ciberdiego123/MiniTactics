@@ -99,10 +99,26 @@ void fragment() {
 }
 """
 
-var info_label: Label
-var log_label: Label
+# UI
+const UI_BG := Color(0.09, 0.1, 0.14, 0.9)
+const UI_BORDER := Color(0.56, 0.46, 0.27)
+const UI_GOLD := Color(0.86, 0.7, 0.4)
+const HERO_COL := Color(0.55, 0.75, 1.0)
+const ENEMY_COL := Color(1.0, 0.5, 0.45)
+
+var turn_bar: HBoxContainer
+var action_bar: HBoxContainer
+var log_label: RichTextLabel
+var banner: PanelContainer
 var center_label: Label
-var button_box: HBoxContainer
+var unit_tip: PanelContainer
+var unit_tip_label: RichTextLabel
+var ui_bold: FontVariation
+var selected_style: StyleBoxFlat
+var ui_dirty := false
+var roster := {}  # unit name -> team, for colouring the log
+var re_dmg := RegEx.create_from_string("(-\\d+ HP)")
+var re_heal := RegEx.create_from_string("(\\+\\d+ HP)")
 
 
 func _ready() -> void:
@@ -126,6 +142,7 @@ func _ready() -> void:
 func add_unit(u: Unit) -> void:
 	u.vis = g2s(u.pos)
 	units.append(u)
+	roster[u.name] = u.team
 
 
 # ---------------------------------------------------------------- grid helpers
@@ -335,7 +352,7 @@ func kill(t) -> void:
 			monsters += 1
 	if monsters == 0 or heroes == 0:
 		game_over = true
-		center_label.text = ("VICTORY!" if monsters == 0 else "DEFEAT...") + "\nPress R to play again"
+		show_banner(monsters == 0)
 
 
 func enemy_turn(u) -> void:
@@ -504,69 +521,470 @@ func build_ui() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 2
 	add_child(layer)
-	info_label = Label.new()
-	info_label.position = Vector2(16, 12)
-	info_label.add_theme_font_size_override("font_size", 16)
-	layer.add_child(info_label)
-	log_label = Label.new()
-	log_label.position = Vector2(16, 560)
-	log_label.add_theme_font_size_override("font_size", 14)
-	log_label.add_theme_color_override("font_color", Color(0.8, 0.82, 0.9))
-	layer.add_child(log_label)
-	button_box = HBoxContainer.new()
-	button_box.position = Vector2(760, 660)
-	button_box.add_theme_constant_override("separation", 10)
-	layer.add_child(button_box)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = build_theme()
+	layer.add_child(root)
+
+	# Turn order strip, top centre.
+	var top := CenterContainer.new()
+	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top.offset_top = 10
+	top.offset_bottom = 100
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(top)
+	var tp := PanelContainer.new()
+	top.add_child(tp)
+	turn_bar = HBoxContainer.new()
+	turn_bar.add_theme_constant_override("separation", 8)
+	tp.add_child(turn_bar)
+
+	# Action bar for the active unit, bottom centre.
+	var bottom := CenterContainer.new()
+	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom.offset_top = -122
+	bottom.offset_bottom = -12
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bottom)
+	var ap := PanelContainer.new()
+	bottom.add_child(ap)
+	action_bar = HBoxContainer.new()
+	action_bar.add_theme_constant_override("separation", 12)
+	ap.add_child(action_bar)
+
+	# Combat log, bottom left.
+	var lp := PanelContainer.new()
+	log_label = RichTextLabel.new()
+	log_label.bbcode_enabled = true
+	log_label.scroll_following = true
+	log_label.custom_minimum_size = Vector2(300, 96)
+	log_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lp.add_child(log_label)
+	root.add_child(lp)
+	lp.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
+
+	# Controls help, top right.
+	var hp := PanelContainer.new()
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 5)
+	for row in [["Click", "Move / cast"], ["A  Z", "Select spell"], ["Esc", "Cancel spell"], ["Space", "End turn"]]:
+		grid.add_child(key_badge(row[0]))
+		var l := Label.new()
+		l.text = row[1]
+		l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_color_override("font_color", Color(0.75, 0.77, 0.85))
+		grid.add_child(l)
+	hp.add_child(grid)
+	root.add_child(hp)
+	hp.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
+
+	# Victory / defeat banner.
+	var mid := CenterContainer.new()
+	mid.set_anchors_preset(Control.PRESET_FULL_RECT)
+	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(mid)
+	banner = PanelContainer.new()
+	var bs := panel_style(Color(0.08, 0.09, 0.12, 0.94), UI_GOLD, 3, 14)
+	bs.set_content_margin_all(26)
+	banner.add_theme_stylebox_override("panel", bs)
+	banner.visible = false
+	mid.add_child(banner)
+	var bv := VBoxContainer.new()
+	bv.add_theme_constant_override("separation", 6)
+	banner.add_child(bv)
 	center_label = Label.new()
-	center_label.position = Vector2(0, 300)
-	center_label.size = Vector2(1280, 120)
 	center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	center_label.add_theme_font_size_override("font_size", 44)
+	center_label.add_theme_font_override("font", ui_bold)
+	center_label.add_theme_font_size_override("font_size", 48)
 	center_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	center_label.add_theme_constant_override("outline_size", 10)
-	layer.add_child(center_label)
-	var help := Label.new()
-	help.position = Vector2(960, 12)
-	help.add_theme_font_size_override("font_size", 13)
-	help.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
-	help.text = "Left click: move / cast\nA, Z: select spell\nRight click / Esc: cancel\nSpace: end turn"
-	layer.add_child(help)
+	center_label.add_theme_constant_override("outline_size", 8)
+	bv.add_child(center_label)
+	var again := Label.new()
+	again.text = "Press R to play again"
+	again.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	again.add_theme_color_override("font_color", Color(0.75, 0.77, 0.85))
+	bv.add_child(again)
+
+	# Tooltip that follows the mouse when hovering a unit on the board.
+	unit_tip = PanelContainer.new()
+	unit_tip.add_theme_stylebox_override("panel", panel_style(Color(0.07, 0.08, 0.11, 0.95), UI_GOLD.darkened(0.2), 1, 6))
+	unit_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	unit_tip.visible = false
+	unit_tip_label = RichTextLabel.new()
+	unit_tip_label.bbcode_enabled = true
+	unit_tip_label.fit_content = true
+	unit_tip_label.scroll_active = false
+	unit_tip_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	unit_tip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	unit_tip.add_child(unit_tip_label)
+	root.add_child(unit_tip)
 
 
+func panel_style(bg := UI_BG, border := UI_BORDER, bw := 2, radius := 10) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(bw)
+	sb.set_corner_radius_all(radius)
+	sb.set_content_margin_all(10)
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	sb.shadow_size = 6
+	sb.shadow_offset = Vector2(0, 3)
+	return sb
+
+
+func build_theme() -> Theme:
+	ui_bold = FontVariation.new()
+	ui_bold.base_font = ThemeDB.fallback_font
+	ui_bold.variation_embolden = 0.7
+	var th := Theme.new()
+	th.default_font_size = 15
+	th.set_stylebox("panel", "PanelContainer", panel_style())
+	th.set_stylebox("panel", "TooltipPanel", panel_style(Color(0.07, 0.08, 0.11, 0.96), UI_GOLD.darkened(0.2), 1, 6))
+	th.set_color("font_color", "TooltipLabel", Color(0.92, 0.92, 0.96))
+	th.set_font_size("font_size", "TooltipLabel", 14)
+	th.set_color("font_color", "Label", Color(0.92, 0.92, 0.96))
+	th.set_color("default_color", "RichTextLabel", Color(0.8, 0.82, 0.88))
+	th.set_font_size("normal_font_size", "RichTextLabel", 13)
+	th.set_font_size("bold_font_size", "RichTextLabel", 13)
+	th.set_font("bold_font", "RichTextLabel", ui_bold)
+	var normal := panel_style(Color(0.16, 0.17, 0.23), Color(0.35, 0.37, 0.45), 2, 8)
+	normal.set_content_margin_all(6)
+	normal.shadow_size = 3
+	var hover: StyleBoxFlat = normal.duplicate()
+	hover.bg_color = Color(0.22, 0.23, 0.31)
+	hover.border_color = UI_GOLD
+	var pressed: StyleBoxFlat = normal.duplicate()
+	pressed.bg_color = Color(0.12, 0.13, 0.18)
+	pressed.border_color = UI_GOLD
+	var disabled: StyleBoxFlat = normal.duplicate()
+	disabled.bg_color = Color(0.11, 0.11, 0.14, 0.85)
+	disabled.border_color = Color(0.22, 0.22, 0.27)
+	disabled.shadow_size = 0
+	selected_style = normal.duplicate()
+	selected_style.bg_color = Color(0.32, 0.27, 0.15)
+	selected_style.border_color = Color(1, 0.85, 0.45)
+	selected_style.set_border_width_all(3)
+	th.set_stylebox("normal", "Button", normal)
+	th.set_stylebox("hover", "Button", hover)
+	th.set_stylebox("pressed", "Button", pressed)
+	th.set_stylebox("disabled", "Button", disabled)
+	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	th.set_color("font_color", "Button", Color(0.92, 0.92, 0.96))
+	th.set_color("font_hover_color", "Button", Color(1, 0.92, 0.7))
+	th.set_color("font_pressed_color", "Button", Color(1, 0.92, 0.7))
+	th.set_color("font_disabled_color", "Button", Color(0.45, 0.45, 0.5))
+	return th
+
+
+func key_badge(text: String) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := panel_style(Color(0.2, 0.21, 0.27), Color(0.4, 0.42, 0.5), 1, 4)
+	sb.set_content_margin_all(2)
+	sb.content_margin_left = 6
+	sb.content_margin_right = 6
+	sb.shadow_size = 0
+	p.add_theme_stylebox_override("panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_font_override("font", ui_bold)
+	p.add_child(l)
+	return p
+
+
+func clear_children(n: Node) -> void:
+	for c in n.get_children():
+		n.remove_child(c)
+		c.queue_free()
+
+
+func team_color(team: int) -> Color:
+	return HERO_COL if team == 0 else ENEMY_COL
+
+
+func spell_summary(sn: String) -> String:
+	var s = SPELLS[sn]
+	var rng := str(s["max"]) if s["min"] == s["max"] else "%d-%d" % [s["min"], s["max"]]
+	var effect := ("heals %d-%d" if s["heal"] else "%d-%d damage") % [s["amt"][0], s["amt"][1]]
+	return "%d AP, range %s, %s" % [s["ap"], rng, effect]
+
+
+# The UI is rebuilt at most once per frame, after whatever changed the state
+# (this also avoids freeing a button from inside its own pressed signal).
 func refresh_ui() -> void:
-	if units.is_empty():
+	if not ui_dirty:
+		ui_dirty = true
+		rebuild_ui.call_deferred()
+
+
+func rebuild_ui() -> void:
+	ui_dirty = false
+	if units.is_empty() or turn_bar == null:
 		return
 	var u = current()
-	var order := ""
+
+	clear_children(turn_bar)
+	var rv := VBoxContainer.new()
+	rv.alignment = BoxContainer.ALIGNMENT_CENTER
+	rv.add_theme_constant_override("separation", -4)
+	var rt := Label.new()
+	rt.text = "ROUND"
+	rt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rt.add_theme_font_size_override("font_size", 11)
+	rt.add_theme_color_override("font_color", UI_GOLD)
+	rv.add_child(rt)
+	var rn := Label.new()
+	rn.text = str(round_num)
+	rn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rn.add_theme_font_override("font", ui_bold)
+	rn.add_theme_font_size_override("font_size", 26)
+	rv.add_child(rn)
+	turn_bar.add_child(rv)
+	turn_bar.add_child(VSeparator.new())
 	for i in units.size():
-		var x = units[i]
-		order += ("> " if i == turn_idx else "   ") + "%s  %d/%d HP%s\n" % [x.name, x.hp, x.max_hp, "" if x.team == 0 else "  (enemy)"]
-	info_label.text = "Round %d - %s's turn\nAP %d/%d    MP %d/%d\n\nTurn order:\n%s" % [round_num, u.name, u.ap, u.max_ap, u.mp, u.max_mp, order]
-	for c in button_box.get_children():
-		c.queue_free()
-	if u.team == 0 and not game_over:
+		turn_bar.add_child(make_portrait(units[i], 56.0 if i == turn_idx else 44.0, i == turn_idx))
+
+	clear_children(action_bar)
+	action_bar.add_child(make_portrait(u, 64.0, true))
+	var info := VBoxContainer.new()
+	info.alignment = BoxContainer.ALIGNMENT_CENTER
+	info.add_theme_constant_override("separation", 3)
+	var nl := Label.new()
+	nl.text = u.name
+	nl.add_theme_font_override("font", ui_bold)
+	nl.add_theme_font_size_override("font_size", 18)
+	nl.add_theme_color_override("font_color", team_color(u.team))
+	info.add_child(nl)
+	info.add_child(make_stat_row("HP", u.hp, u.max_hp, Color(0.35, 0.85, 0.45), "bar"))
+	info.add_child(make_stat_row("AP", u.ap, u.max_ap, Color(0.4, 0.68, 1.0), "diamond"))
+	info.add_child(make_stat_row("MP", u.mp, u.max_mp, Color(0.6, 0.9, 0.35), "circle"))
+	action_bar.add_child(info)
+	if game_over:
+		return
+	action_bar.add_child(VSeparator.new())
+	if u.team == 0:
 		for i in u.spells.size():
-			var sn: String = u.spells[i]
-			var b := Button.new()
-			b.text = "%s%s: %s (%d AP)" % ["* " if sn == selected_spell else "", SPELL_KEY_NAMES[i], sn, SPELLS[sn]["ap"]]
-			b.focus_mode = Control.FOCUS_NONE
-			b.disabled = u.ap < SPELLS[sn]["ap"]
-			b.pressed.connect(select_spell.bind(sn))
-			button_box.add_child(b)
+			action_bar.add_child(make_spell_button(u, i, u.spells[i]))
 		var e := Button.new()
-		e.text = "End turn (Space)"
+		e.text = "End turn\nSpace"
+		e.custom_minimum_size = Vector2(96, 64)
+		e.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		e.focus_mode = Control.FOCUS_NONE
 		e.pressed.connect(func(): if hero_can_act(): end_turn())
-		button_box.add_child(e)
-	log_label.text = "\n".join(log_lines)
+		action_bar.add_child(e)
+	else:
+		var wl := Label.new()
+		wl.text = "Monster turn..."
+		wl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		wl.custom_minimum_size = Vector2(150, 0)
+		wl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		wl.add_theme_color_override("font_color", ENEMY_COL)
+		action_bar.add_child(wl)
+
+
+func make_portrait(un, sz: float, active: bool) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(sz, sz + 8)
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.tooltip_text = "%s (%s)\nHP %d/%d" % [un.name, un.kind.capitalize(), un.hp, un.max_hp]
+	for sn in un.spells:
+		c.tooltip_text += "\n%s: %s" % [sn, spell_summary(sn)]
+	c.draw.connect(draw_portrait.bind(c, un, sz, active))
+	return c
+
+
+func draw_portrait(ci: Control, un, sz: float, active: bool) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.13, 0.14, 0.19) if un.team == 0 else Color(0.17, 0.12, 0.13)
+	sb.border_color = Color(1, 0.85, 0.45) if active else team_color(un.team).darkened(0.35)
+	sb.set_border_width_all(3 if active else 2)
+	sb.set_corner_radius_all(8)
+	ci.draw_style_box(sb, Rect2(Vector2.ZERO, Vector2(sz, sz)))
+	draw_figure(ci, un.kind, un.color, Vector2(sz * 0.5, sz * 0.6), sz / 56.0)
+	var bar := Rect2(Vector2(2, sz + 3), Vector2(sz - 4, 5))
+	ci.draw_rect(bar, Color(0, 0, 0, 0.6))
+	var ratio := clampf(float(un.hp) / un.max_hp, 0, 1)
+	ci.draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), Color(0.3, 0.9, 0.4) if un.team == 0 else Color(0.95, 0.3, 0.3))
+
+
+# Head-and-shoulders version of a unit, for portraits.
+func draw_figure(ci: CanvasItem, kind: String, col: Color, c: Vector2, k: float) -> void:
+	var outline := col.darkened(0.6)
+	var dark := col.darkened(0.4)
+	match kind:
+		"knight":
+			ci.draw_line(c + Vector2(12, 4) * k, c + Vector2(20, -20) * k, Color(0.85, 0.87, 0.92), 3.0 * k)
+			ci.draw_circle(c, 15 * k, col)
+			ci.draw_arc(c, 15 * k, 0, TAU, 28, outline, 1.5)
+			ci.draw_rect(Rect2(c + Vector2(-13, -9) * k, Vector2(26, 10) * k), Color(0.75, 0.78, 0.85))
+			ci.draw_rect(Rect2(c + Vector2(-9, -6) * k, Vector2(18, 3) * k), Color(0.1, 0.1, 0.15))
+		"mage":
+			ci.draw_circle(c, 14 * k, col)
+			ci.draw_arc(c, 14 * k, 0, TAU, 28, outline, 1.5)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-16, -7) * k, c + Vector2(16, -7) * k, c + Vector2(5, -30) * k]), dark)
+			ci.draw_circle(c + Vector2(1, -15) * k, 2.5 * k, Color(1, 0.9, 0.4))
+			ci.draw_circle(c + Vector2(-4, 1) * k, 2.5 * k, Color.WHITE)
+			ci.draw_circle(c + Vector2(4, 1) * k, 2.5 * k, Color.WHITE)
+		_:
+			var base := c + Vector2(0, 10) * k
+			var pts := PackedVector2Array()
+			for i in 17:
+				var a := PI + PI * i / 16.0
+				pts.append(base + Vector2(cos(a) * 19, sin(a) * 24) * k)
+			ci.draw_colored_polygon(pts, col)
+			var loop := pts.duplicate()
+			loop.append(pts[0])
+			ci.draw_polyline(loop, outline, 1.5)
+			var eye := base + Vector2(0, -12) * k
+			ci.draw_circle(eye + Vector2(-5, 0) * k, 3.5 * k, Color.WHITE)
+			ci.draw_circle(eye + Vector2(5, 0) * k, 3.5 * k, Color.WHITE)
+			ci.draw_circle(eye + Vector2(-4, 1) * k, 1.6 * k, Color.BLACK)
+			ci.draw_circle(eye + Vector2(6, 1) * k, 1.6 * k, Color.BLACK)
+			if kind == "spitter":
+				ci.draw_circle(base + Vector2(0, -4) * k, 3 * k, dark)
+
+
+# A labelled row of pips (AP / MP) or a bar with numbers (HP).
+func make_stat_row(label: String, cur: int, mx: int, col: Color, style: String) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(150, 16)
+	c.draw.connect(func():
+		var font := ThemeDB.fallback_font
+		c.draw_string(ui_bold, Vector2(0, 12), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+		var x0 := 26.0
+		if style == "bar":
+			var r := Rect2(Vector2(x0, 3), Vector2(90, 9))
+			c.draw_rect(r, Color(0, 0, 0, 0.55))
+			c.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(float(cur) / mx, 0, 1), r.size.y)), col)
+			c.draw_string(font, Vector2(x0 + 96, 12), "%d/%d" % [cur, mx], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.85, 0.87, 0.92))
+			return
+		for i in mx:
+			var p := Vector2(x0 + 6 + i * 15, 8)
+			var on := i < cur
+			if style == "diamond":
+				var d := PackedVector2Array([p + Vector2(0, -6), p + Vector2(5, 0), p + Vector2(0, 6), p + Vector2(-5, 0)])
+				c.draw_colored_polygon(d, col if on else Color(0.2, 0.21, 0.26))
+				if on:
+					c.draw_colored_polygon(PackedVector2Array([d[0], d[1], p, d[3]]), col.lightened(0.3))
+			else:
+				c.draw_circle(p, 5, col if on else Color(0.2, 0.21, 0.26))
+				if on:
+					c.draw_circle(p + Vector2(-1.5, -1.5), 1.8, col.lightened(0.5))
+	)
+	return c
+
+
+func make_spell_button(u, i: int, sn: String) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(64, 64)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.focus_mode = Control.FOCUS_NONE
+	b.disabled = u.ap < SPELLS[sn]["ap"]
+	b.tooltip_text = "%s  [%s]\n%s" % [sn, SPELL_KEY_NAMES[i], spell_summary(sn)]
+	if sn == selected_spell:
+		b.add_theme_stylebox_override("normal", selected_style)
+		b.add_theme_stylebox_override("hover", selected_style)
+	b.pressed.connect(select_spell.bind(sn))
+	b.draw.connect(draw_spell_button.bind(b, sn, SPELL_KEY_NAMES[i]))
+	return b
+
+
+func draw_spell_button(b: Button, sn: String, key: String) -> void:
+	var s := b.size
+	var col: Color = SPELLS[sn]["col"]
+	if b.disabled:
+		col = col.lerp(Color(0.35, 0.35, 0.4), 0.75)
+	draw_spell_icon(b, sn, s * 0.5 + Vector2(0, -1), col)
+	b.draw_rect(Rect2(Vector2(5, 5), Vector2(16, 16)), Color(0, 0, 0, 0.55))
+	b.draw_string(ui_bold, Vector2(5, 18), key, HORIZONTAL_ALIGNMENT_CENTER, 16, 12, Color(1, 1, 1, 0.5 if b.disabled else 0.95))
+	var badge := Vector2(s.x - 13, s.y - 13)
+	b.draw_circle(badge, 9, Color(0.22, 0.42, 0.85) if not b.disabled else Color(0.25, 0.26, 0.32))
+	b.draw_string(ui_bold, badge + Vector2(-9, 4.5), str(SPELLS[sn]["ap"]), HORIZONTAL_ALIGNMENT_CENTER, 18, 12, Color.WHITE)
+
+
+func draw_spell_icon(ci: CanvasItem, sn: String, c: Vector2, col: Color) -> void:
+	match sn:
+		"Slash":
+			ci.draw_arc(c + Vector2(4, 4), 15, -PI * 0.95, -PI * 0.05, 14, col.darkened(0.3), 3.0)
+			ci.draw_line(c + Vector2(-11, 11), c + Vector2(11, -11), col, 3.5)
+			ci.draw_line(c + Vector2(-13, 5), c + Vector2(-5, 13), Color(0.65, 0.5, 0.25), 3.0)
+		"Firebolt":
+			for i in 4:
+				var t := i / 3.0
+				ci.draw_circle(c + Vector2(-11, 11) * (1.0 - t) + Vector2(3, -3) * t, 3.0 + t * 6.0, Color(col, 0.4 + 0.6 * t))
+			ci.draw_circle(c + Vector2(4, -4), 4.5, Color(1, 0.9, 0.5))
+		"Mend":
+			ci.draw_rect(Rect2(c + Vector2(-4.5, -13), Vector2(9, 26)), col)
+			ci.draw_rect(Rect2(c + Vector2(-13, -4.5), Vector2(26, 9)), col)
+			ci.draw_rect(Rect2(c + Vector2(-2, -10), Vector2(4, 8)), col.lightened(0.5))
+		"Bite":
+			ci.draw_line(c + Vector2(-13, -8), c + Vector2(13, -8), col, 4.0)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-11, -7), c + Vector2(-3, -7), c + Vector2(-7, 9)]), Color(0.95, 0.95, 0.9))
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(3, -7), c + Vector2(11, -7), c + Vector2(7, 9)]), Color(0.95, 0.95, 0.9))
+		"Spit":
+			ci.draw_circle(c + Vector2(0, 4), 9, col)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-8, 0), c + Vector2(8, 0), c + Vector2(0, -14)]), col)
+			ci.draw_circle(c + Vector2(-3, 3), 2.5, col.lightened(0.5))
+		_:
+			ci.draw_circle(c, 10, col)
+
+
+func show_banner(victory: bool) -> void:
+	center_label.text = "VICTORY!" if victory else "DEFEAT..."
+	center_label.add_theme_color_override("font_color", Color(1, 0.85, 0.4) if victory else Color(0.95, 0.4, 0.35))
+	banner.visible = true
+	refresh_ui()
+
+
+func update_unit_tip() -> void:
+	if unit_tip == null:
+		return
+	var un = unit_at(hover) if in_bounds(hover) else null
+	unit_tip.visible = un != null
+	if un == null:
+		return
+	var t := "[b][color=#%s]%s[/color][/b]  [color=#8a8f9e]%s[/color]\n" % [team_color(un.team).to_html(false), un.name, un.kind.capitalize()]
+	t += "[color=#6fdc80]HP %d/%d[/color]    [color=#7fb0ff]AP %d[/color]    [color=#a8e070]MP %d[/color]" % [un.hp, un.max_hp, un.ap, un.mp]
+	for sn in un.spells:
+		t += "\n[b]%s[/b]  [color=#8a8f9e]%s[/color]" % [sn, spell_summary(sn)]
+	if t != unit_tip_label.text:
+		unit_tip_label.text = t
+		unit_tip.reset_size()
+	var mp := get_viewport().get_mouse_position()
+	var vs := get_viewport().get_visible_rect().size
+	unit_tip.position = (mp + Vector2(18, 18)).min(vs - unit_tip.size - Vector2(8, 8))
+
+
+# Log lines get unit names and HP changes coloured.
+func colorize(line: String) -> String:
+	var out := line
+	for n in roster:
+		out = out.replace(n, "[color=#%s]%s[/color]" % [team_color(roster[n]).to_html(false), n])
+	out = re_dmg.sub(out, "[color=#ff6b5e]$1[/color]", true)
+	out = re_heal.sub(out, "[color=#6fdc80]$1[/color]", true)
+	out = out.replace("is defeated!", "[b]is defeated![/b]")
+	return out
+
+
+func update_log() -> void:
+	var lines := []
+	for l in log_lines:
+		lines.append(colorize(l))
+	log_label.text = "\n".join(lines)
 
 
 func log_msg(t: String) -> void:
 	log_lines.append(t)
-	while log_lines.size() > 6:
+	while log_lines.size() > 30:
 		log_lines.pop_front()
 	if log_label:
-		log_label.text = "\n".join(log_lines)
+		update_log()
 
 
 func add_floater(u, text: String, col: Color) -> void:
@@ -578,6 +996,7 @@ func add_floater(u, text: String, col: Color) -> void:
 func _process(delta: float) -> void:
 	time += delta
 	hover = s2g(get_local_mouse_position())
+	update_unit_tip()
 	for u in units:
 		u.flash = maxf(0.0, u.flash - delta)
 		u.squash = maxf(0.0, u.squash - delta)
