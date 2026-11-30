@@ -61,7 +61,9 @@ the active unit's AP/MP and the turn order. The combat log is at the bottom.
 ## Tests
 
 Unit tests use [GUT](https://github.com/bitwes/Gut) and live in `test/`. They cover the grid
-helpers, movement and pathfinding, and spell range and AP rules.
+helpers, movement and pathfinding, spell range and AP rules, damage and healing, deaths,
+victory and defeat, and turn order. Game rules roll dice with their own seedable
+`rng`, so tests get repeatable results.
 
 - **Windows:** double-click `Run tests.bat`.
 - **Any platform:** `godot --headless --path . -s res://addons/gut/gut_cmdln.gd`

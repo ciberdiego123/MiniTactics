@@ -77,6 +77,12 @@ var dying: Array = []  # {u, t}: units playing their death animation
 var splats: Array = []  # {p, c, t}: fading marks where units fell
 var shake := 0.0
 
+# Game rules use their own random generator so tests can seed it and get repeatable rolls.
+# (Purely visual randomness, like particles and screen shake, uses the global one.)
+var rng := RandomNumberGenerator.new()
+# When false, monster turns don't play automatically (used by tests to step turns by hand).
+var auto_ai := true
+
 # Board look, generated once in build_board_look()
 var tile_color := {}  # Vector2i -> Color
 var tile_decor := {}  # Vector2i -> Array of {p, k, c, s}
@@ -124,6 +130,7 @@ var re_heal := RegEx.create_from_string("(\\+\\d+ HP)")
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color(0.11, 0.12, 0.16))
 	randomize()
+	rng.randomize()
 	for o in [Vector2i(4, 4), Vector2i(5, 4), Vector2i(4, 5), Vector2i(2, 6), Vector2i(7, 3), Vector2i(6, 7), Vector2i(3, 2)]:
 		obstacles[o] = true
 	# Turn order alternates sides.
@@ -223,7 +230,7 @@ func start_turn() -> void:
 	selected_spell = ""
 	compute_reach(u)
 	refresh_ui()
-	if u.team == 1:
+	if u.team == 1 and auto_ai:
 		enemy_turn(u)
 
 
@@ -290,7 +297,7 @@ func cast(caster, sname: String, target) -> void:
 func resolve(caster, sname: String, target) -> void:
 	var s = SPELLS[sname]
 	var col: Color = s["col"]
-	var amount := randi_range(s["amt"][0], s["amt"][1])
+	var amount := rng.randi_range(s["amt"][0], s["amt"][1])
 	if s["heal"]:
 		amount = mini(amount, target.max_hp - target.hp)
 		target.hp += amount
@@ -936,6 +943,8 @@ func draw_spell_icon(ci: CanvasItem, sn: String, c: Vector2, col: Color) -> void
 
 
 func show_banner(victory: bool) -> void:
+	if banner == null:  # no UI (tests)
+		return
 	center_label.text = "VICTORY!" if victory else "DEFEAT..."
 	center_label.add_theme_color_override("font_color", Color(1, 0.85, 0.4) if victory else Color(0.95, 0.4, 0.35))
 	banner.visible = true
