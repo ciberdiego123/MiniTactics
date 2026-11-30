@@ -1,25 +1,70 @@
 # Mini Tactics
 
-A small proof of concept for a turn-based tactics game (Dofus-like), built with **Godot 4.7**.
+A small turn-based tactics game on an isometric grid, inspired by games like Dofus.
+Built with **Godot 4.7**. Everything is drawn in code, so there are no asset files.
 
-- 10x10 isometric grid with obstacles
-- Turn order alternating heroes and monsters
-- Action Points (AP) and Movement Points (MP) per turn
-- Spells with range and AP cost (melee, ranged, heal)
-- Simple enemy AI
-- All graphics drawn in code (no assets needed)
+> Status: proof of concept. One map, one fight, but the full gameplay loop works.
+
+## The game
+
+You command two heroes against a band of three slimes on a 10x10 isometric battlefield
+with rocks scattered across it. Units take turns one at a time, alternating between your
+heroes and the monsters. Defeat every slime to win; lose both heroes and it's game over.
+
+Every unit starts its turn with:
+
+- **6 Action Points (AP)**, spent on spells
+- **3 Movement Points (MP)**, spent one per tile moved (no diagonals; rocks and other units block the way)
+
+Unused points don't carry over, so each turn is a small puzzle: where to stand, and
+which spells to fit into your AP budget.
+
+### Heroes (you)
+
+| Hero | HP | Spells |
+|---|---|---|
+| **Bram** (knight) | 40 | **Slash**: 3 AP, melee (range 1), 9-13 damage |
+| **Luma** (mage) | 28 | **Firebolt**: 4 AP, range 2-5, 6-10 damage<br>**Mend**: 3 AP, range 0-3, heals 7-10 HP (can target herself) |
+
+Bram can Slash twice per turn. Luma can't hit adjacent enemies with Firebolt, so keep
+her at a distance and let Bram hold the front line.
+
+### Monsters (AI)
+
+| Monster | HP | Attack |
+|---|---|---|
+| **Mossy** and **Glob** (slimes) | 26 | **Bite**: 3 AP, melee, 5-8 damage |
+| **Fizz** (spitter) | 20 | **Spit**: 4 AP, range 2-4, 4-7 damage |
+
+The monsters move toward the nearest hero, aiming for a tile from which they can attack.
+Then they attack the weakest hero in range as many times as their AP allows.
 
 ## Run
 
-Open the folder in Godot 4.7+ and press **F5**, or on Windows double-click `Play.bat`
-(the launchers assume Godot was installed with `winget install GodotEngine.GodotEngine`).
+Open the folder in Godot 4.7+ and press **F5**. On Windows you can also double-click
+`Play.bat` to play or `Open in Godot.bat` to open the editor. Both launchers assume Godot
+was installed with `winget install GodotEngine.GodotEngine`.
 
 ## Controls
 
 | Input | Action |
 |---|---|
 | Left click | Move to a blue tile / cast on a target |
-| 1, 2 | Select a spell |
+| 1, 2 | Select a spell (tiles in range turn red) |
 | Right click / Esc | Cancel spell |
 | Space | End turn |
 | R | Restart after the game ends |
+
+Hover over a reachable tile to preview the path. The left panel shows the round,
+the active unit's AP/MP and the turn order. The combat log is at the bottom.
+
+## Project layout
+
+| File | Purpose |
+|---|---|
+| `main.gd` | All game logic: grid, pathfinding, turns, spells, AI, UI and drawing |
+| `main.tscn` | Main scene (a single node running `main.gd`) |
+| `project.godot` | Godot project settings (1280x720, Compatibility renderer) |
+| `Play.bat` / `Open in Godot.bat` | Windows launchers |
+
+All drawing is done in code, so you can swap in sprites later without changing the game logic.
