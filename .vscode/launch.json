@@ -1,0 +1,35 @@
+{
+	"version": "0.2.0",
+	"configurations": [
+		{
+			"name": "Play: main scene",
+			"type": "godot",
+			"request": "launch",
+			"project": "${workspaceFolder}",
+			"scene": "main"
+		},
+		{
+			"name": "Play: current scene",
+			"type": "godot",
+			"request": "launch",
+			"project": "${workspaceFolder}",
+			"scene": "current"
+		},
+		{
+			"name": "Play: main scene (show collisions + paths)",
+			"type": "godot",
+			"request": "launch",
+			"project": "${workspaceFolder}",
+			"scene": "main",
+			"debug_collisions": true,
+			"debug_paths": true
+		},
+		{
+			"name": "Attach to running game",
+			"type": "godot",
+			"request": "attach",
+			"address": "127.0.0.1",
+			"port": 6007
+		}
+	]
+}

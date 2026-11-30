@@ -1,0 +1,30 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Godot: import project",
+			"detail": "Registers class names (needed once on a fresh checkout before running tests)",
+			"type": "process",
+			"command": "${env:LOCALAPPDATA}\\Microsoft\\WinGet\\Packages\\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\\Godot_v4.7.2-stable_win64_console.exe",
+			"args": ["--headless", "--path", "${workspaceFolder}", "--import"],
+			"problemMatcher": []
+		},
+		{
+			"label": "GUT: run all tests (headless)",
+			"type": "process",
+			"command": "${env:LOCALAPPDATA}\\Microsoft\\WinGet\\Packages\\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\\Godot_v4.7.2-stable_win64_console.exe",
+			"args": ["--headless", "--path", "${workspaceFolder}", "-s", "res://addons/gut/gut_cmdln.gd"],
+			"group": { "kind": "test", "isDefault": true },
+			"presentation": { "reveal": "always", "clear": true },
+			"problemMatcher": []
+		},
+		{
+			"label": "Godot: open editor",
+			"type": "process",
+			"command": "${env:LOCALAPPDATA}\\Microsoft\\WinGet\\Packages\\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\\Godot_v4.7.2-stable_win64_console.exe",
+			"args": ["--editor", "--path", "${workspaceFolder}"],
+			"isBackground": true,
+			"problemMatcher": []
+		}
+	]
+}
