@@ -15,12 +15,16 @@ const SPELL_KEYS := [KEY_A, KEY_Z, KEY_E]
 const SPELL_KEY_NAMES := ["A", "Z", "E"]
 
 const SPELLS := {
-	"Slash":    {"ap": 3, "min": 1, "max": 1, "amt": [9, 13], "heal": false},
-	"Firebolt": {"ap": 4, "min": 2, "max": 5, "amt": [6, 10], "heal": false},
-	"Mend":     {"ap": 3, "min": 0, "max": 3, "amt": [7, 10], "heal": true},
-	"Bite":     {"ap": 3, "min": 1, "max": 1, "amt": [5, 8],  "heal": false},
-	"Spit":     {"ap": 4, "min": 2, "max": 4, "amt": [4, 7],  "heal": false},
+	"Slash":    {"ap": 3, "min": 1, "max": 1, "amt": [9, 13], "heal": false, "col": Color(0.95, 0.95, 1.0)},
+	"Firebolt": {"ap": 4, "min": 2, "max": 5, "amt": [6, 10], "heal": false, "col": Color(1.0, 0.55, 0.15)},
+	"Mend":     {"ap": 3, "min": 0, "max": 3, "amt": [7, 10], "heal": true,  "col": Color(0.45, 1.0, 0.55)},
+	"Bite":     {"ap": 3, "min": 1, "max": 1, "amt": [5, 8],  "heal": false, "col": Color(0.95, 0.3, 0.3)},
+	"Spit":     {"ap": 4, "min": 2, "max": 4, "amt": [4, 7],  "heal": false, "col": Color(0.7, 0.95, 0.25)},
 }
+# Spells with max range 1 are melee (the caster lunges); others fire a projectile.
+
+const DEATH_TIME := 0.5
+const SQUASH_TIME := 0.35
 
 
 class Unit:
@@ -38,6 +42,8 @@ class Unit:
 	var vis: Vector2
 	var spells: Array
 	var flash := 0.0
+	var hop := 0.0  # vertical lift in pixels (walking hops, casting)
+	var squash := 0.0  # countdown for the wobble after being hit
 
 	func _init(n: String, t: int, k: String, c: Color, h: int, s: Array, p: Vector2i) -> void:
 		name = n
@@ -63,6 +69,13 @@ var hover := Vector2i(-99, -99)
 var floaters: Array = []
 var log_lines: Array = []
 var time := 0.0
+
+# Visual effects
+var particles: Array = []  # {p, v, t, life, c, s, g}
+var projectiles: Array = []  # {p, c}
+var dying: Array = []  # {u, t}: units playing their death animation
+var splats: Array = []  # {p, c, t}: fading marks where units fell
+var shake := 0.0
 
 var info_label: Label
 var log_label: Label
@@ -189,29 +202,94 @@ func hero_can_act() -> bool:
 
 func move_unit(u, path: Array) -> void:
 	for step in path:
+		var from: Vector2 = u.vis
+		var to := g2s(step)
+		var hop_step := func(t: float) -> void:
+			u.vis = from.lerp(to, t)
+			u.hop = sin(t * PI) * 9.0
 		var tw := create_tween()
-		tw.tween_property(u, "vis", g2s(step), 0.14)
+		tw.tween_method(hop_step, 0.0, 1.0, 0.16)
 		await tw.finished
+		u.hop = 0.0
 		u.pos = step
 		u.mp -= 1
+		burst(to + Vector2(0, 4), Color(0.8, 0.75, 0.6, 0.7), 6, 45, -20, 3.5, 0.4)
 
 
+# Plays the spell's animation, then applies its effect on impact.
 func cast(caster, sname: String, target) -> void:
 	var s = SPELLS[sname]
 	caster.ap -= s["ap"]
+	refresh_ui()
+	var col: Color = s["col"]
+	if s["heal"]:
+		# Little jump with sparkles, then heal.
+		var tw := create_tween()
+		tw.tween_property(caster, "hop", 14.0, 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(caster, "hop", 0.0, 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		burst(caster.vis + Vector2(0, -20), col, 10, 60, -60, 2.5, 0.5)
+		await tw.finished
+		resolve(caster, sname, target)
+	elif s["max"] <= 1:
+		# Melee: wind up, lunge halfway to the target, hit, step back.
+		var home: Vector2 = caster.vis
+		var tw := create_tween()
+		tw.tween_property(caster, "vis", home.lerp(target.vis, -0.15), 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(caster, "vis", home.lerp(target.vis, 0.5), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		await tw.finished
+		resolve(caster, sname, target)
+		var back := create_tween()
+		back.tween_property(caster, "vis", home, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		await back.finished
+	else:
+		await shoot(caster.vis + Vector2(0, -22), target.vis + Vector2(0, -20), col)
+		resolve(caster, sname, target)
+
+
+func resolve(caster, sname: String, target) -> void:
+	var s = SPELLS[sname]
+	var col: Color = s["col"]
 	var amount := randi_range(s["amt"][0], s["amt"][1])
 	if s["heal"]:
 		amount = mini(amount, target.max_hp - target.hp)
 		target.hp += amount
 		add_floater(target, "+%d" % amount, Color(0.4, 1, 0.5))
 		log_msg("%s casts %s on %s: +%d HP" % [caster.name, sname, target.name, amount])
+		burst(target.vis + Vector2(0, -10), col, 20, 50, -140, 3.0, 0.9)
 	else:
 		target.hp -= amount
 		target.flash = 0.3
+		target.squash = SQUASH_TIME
 		add_floater(target, "-%d" % amount, Color(1, 0.35, 0.3))
 		log_msg("%s uses %s on %s: -%d HP" % [caster.name, sname, target.name, amount])
+		var chest: Vector2 = target.vis + Vector2(0, -20)
+		burst(chest, col, 16, 160, 380, 3.0, 0.45)
+		burst(chest, Color(1, 1, 1, 0.9), 6, 220, 0, 2.0, 0.2)
+		shake = maxf(shake, 2.0 + amount * 0.35)
 		if target.hp <= 0:
 			kill(target)
+
+
+# Fires a glowing ball along an arc; returns when it lands.
+func shoot(from: Vector2, to: Vector2, col: Color) -> void:
+	var pr := {"p": from, "c": col}
+	projectiles.append(pr)
+	var d := from.distance_to(to)
+	var arc := d * 0.25
+	var fly := func(t: float) -> void:
+		pr["p"] = from.lerp(to, t) + Vector2(0, -sin(t * PI) * arc)
+	var tw := create_tween()
+	tw.tween_method(fly, 0.0, 1.0, clampf(d / 520.0, 0.15, 0.5))
+	await tw.finished
+	projectiles.erase(pr)
+
+
+func burst(at: Vector2, col: Color, n: int, speed: float, grav := 0.0, size := 3.0, life := 0.5) -> void:
+	for i in n:
+		var a := randf() * TAU
+		var v := Vector2(cos(a), sin(a) * 0.6) * speed * randf_range(0.4, 1.0)
+		var l := life * randf_range(0.6, 1.0)
+		particles.append({"p": at, "v": v, "t": l, "life": l, "c": col, "s": size * randf_range(0.6, 1.2), "g": grav})
 
 
 func kill(t) -> void:
@@ -220,6 +298,10 @@ func kill(t) -> void:
 	units.remove_at(i)
 	if i < turn_idx:
 		turn_idx -= 1
+	dying.append({"u": t, "t": DEATH_TIME})
+	burst(t.vis + Vector2(0, -15), t.color, 28, 170, 320, 4.0, 0.7)
+	splats.append({"p": t.vis, "c": t.color, "t": 8.0})
+	shake = maxf(shake, 7.0)
 	var heroes := 0
 	var monsters := 0
 	for u in units:
@@ -258,7 +340,7 @@ func enemy_turn(u) -> void:
 			if victim == null:
 				break
 			await get_tree().create_timer(0.35).timeout
-			cast(u, sname, victim)
+			await cast(u, sname, victim)
 			refresh_ui()
 	await get_tree().create_timer(0.4).timeout
 	busy = false
@@ -303,7 +385,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					select_spell(current().spells[i])
 	elif event is InputEventMouseButton and event.pressed and hero_can_act():
 		if event.button_index == MOUSE_BUTTON_LEFT:
-			on_click(s2g(get_global_mouse_position()))
+			on_click(s2g(get_local_mouse_position()))
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			selected_spell = ""
 			refresh_ui()
@@ -322,10 +404,14 @@ func select_spell(sname: String) -> void:
 func on_click(g: Vector2i) -> void:
 	var u = current()
 	if selected_spell != "":
-		var t = unit_at(g)
-		if t != null and can_cast(u, selected_spell, g):
-			cast(u, selected_spell, t)
+		var sname := selected_spell
 		selected_spell = ""
+		var t = unit_at(g)
+		if t != null and can_cast(u, sname, g):
+			busy = true
+			refresh_ui()
+			await cast(u, sname, t)
+			busy = false
 		if not game_over:
 			compute_reach(u)
 		refresh_ui()
@@ -416,13 +502,31 @@ func add_floater(u, text: String, col: Color) -> void:
 
 func _process(delta: float) -> void:
 	time += delta
-	hover = s2g(get_global_mouse_position())
+	hover = s2g(get_local_mouse_position())
 	for u in units:
 		u.flash = maxf(0.0, u.flash - delta)
+		u.squash = maxf(0.0, u.squash - delta)
 	for f in floaters:
 		f["t"] -= delta
 		f["pos"].y -= 30 * delta
 	floaters = floaters.filter(func(f): return f["t"] > 0)
+	for pr in projectiles:
+		burst(pr["p"], pr["c"], 1, 30, 0, 3.0, 0.3)  # trail
+	for pa in particles:
+		pa["t"] -= delta
+		pa["v"].y += pa["g"] * delta
+		pa["v"] *= 1.0 - 2.0 * delta
+		pa["p"] += pa["v"] * delta
+	particles = particles.filter(func(pa): return pa["t"] > 0)
+	for d in dying:
+		d["t"] -= delta
+	dying = dying.filter(func(d): return d["t"] > 0)
+	for s in splats:
+		s["t"] -= delta
+	splats = splats.filter(func(s): return s["t"] > 0)
+	# Screen shake: jiggle the whole board (the UI lives on a CanvasLayer and stays put).
+	shake = move_toward(shake, 0.0, delta * 25.0)
+	position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake
 	queue_redraw()
 
 
@@ -438,6 +542,18 @@ func ellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
 		var a := TAU * i / 20.0
 		pts.append(c + Vector2(cos(a) * rx, sin(a) * ry))
 	draw_colored_polygon(pts, col)
+
+
+func ellipse_line(c: Vector2, rx: float, ry: float, col: Color, width := 2.0) -> void:
+	var pts := PackedVector2Array()
+	for i in 25:
+		var a := TAU * i / 24.0
+		pts.append(c + Vector2(cos(a) * rx, sin(a) * ry))
+	draw_polyline(pts, col, width)
+
+
+func depth_of(v: Vector2) -> float:
+	return (v.y - ORIGIN.y) / (TH * 0.5) + 0.1
 
 
 func _draw() -> void:
@@ -468,18 +584,38 @@ func _draw() -> void:
 			for step in path_to(hover):
 				draw_circle(g2s(step), 3.5, Color(1, 1, 1, 0.8))
 
-	# Depth-sorted rocks and units.
+	# Marks left where units fell.
+	for s in splats:
+		var sc: Color = s["c"].darkened(0.2)
+		sc.a = 0.45 * clampf(s["t"] / 2.0, 0, 1)
+		ellipse(s["p"], 18, 8, sc)
+
+	# Depth-sorted rocks and units (including ones playing their death animation).
 	var items := []
 	for o in obstacles:
-		items.append([float(o.x + o.y), o])
+		items.append([float(o.x + o.y), o, 1.0])
 	for un in units:
-		items.append([(un.vis.y - ORIGIN.y) / (TH * 0.5) + 0.1, un])
+		items.append([depth_of(un.vis), un, 1.0])
+	for d in dying:
+		items.append([depth_of(d["u"].vis), d["u"], d["t"] / DEATH_TIME])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	for it in items:
 		if it[1] is Vector2i:
 			draw_rock(g2s(it[1]))
 		else:
-			draw_unit(it[1], it[1] == u)
+			draw_unit(it[1], it[1] == u, it[2])
+
+	for pr in projectiles:
+		var pc: Color = pr["c"]
+		draw_circle(pr["p"], 9, Color(pc, 0.25))
+		draw_circle(pr["p"], 5, pc)
+		draw_circle(pr["p"], 2.5, Color(1, 1, 1, 0.9))
+
+	for pa in particles:
+		var k: float = pa["t"] / pa["life"]
+		var c: Color = pa["c"]
+		c.a *= clampf(k * 1.5, 0, 1)
+		draw_circle(pa["p"], pa["s"] * (0.4 + 0.6 * k), c)
 
 	var font := ThemeDB.fallback_font
 	for f in floaters:
@@ -498,10 +634,25 @@ func draw_rock(c: Vector2) -> void:
 	draw_colored_polygon(diamond(c + lift), Color(0.55, 0.55, 0.6))
 
 
-func draw_unit(un, is_current: bool) -> void:
-	var p: Vector2 = un.vis
+# death: 1 = alive, falls to 0 while the death animation plays.
+func draw_unit(un, is_current: bool, death := 1.0) -> void:
+	var feet: Vector2 = un.vis
+	# Shadow shrinks while the unit is in the air.
+	var sh := (1.0 - clampf(un.hop / 40.0, 0, 0.4)) * death
+	ellipse(feet, 16 * sh, 7 * sh, Color(0, 0, 0, 0.3))
+	if is_current and death >= 1.0:
+		var r := 1.0 + sin(time * 4.0) * 0.08
+		ellipse_line(feet, 22 * r, 10 * r, Color(1, 0.9, 0.3, 0.7))
+	# Squash & stretch around the feet: a wobble when hit, flattening when dying.
+	var w := 0.0
+	if un.squash > 0:
+		w = (un.squash / SQUASH_TIME) * 0.22 * cos((SQUASH_TIME - un.squash) * 32.0)
+	var sc := Vector2(1.0 + w, 1.0 - w)
+	if death < 1.0:
+		sc *= Vector2(1.0 + (1.0 - death) * 0.7, death)
+	draw_set_transform(feet - feet * sc, 0.0, sc)
+	var p := feet + Vector2(0, -un.hop)
 	var bob := sin(time * 3.0 + un.pos.x) * 1.5
-	ellipse(p, 16, 7, Color(0, 0, 0, 0.3))
 	var col: Color = un.color.lerp(Color.WHITE, clampf(un.flash / 0.3, 0, 1) * 0.8)
 	var dark := col.darkened(0.4)
 	var head := p + Vector2(0, -20 + bob)
@@ -538,6 +689,9 @@ func draw_unit(un, is_current: bool) -> void:
 			if un.kind == "spitter":
 				draw_circle(base + Vector2(0, -2), 3, dark)
 			head = base + Vector2(0, -8)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if death < 1.0:
+		return
 	# HP bar + name
 	var bar := Rect2(p + Vector2(-18, -50), Vector2(36, 5))
 	draw_rect(bar, Color(0, 0, 0, 0.6))
