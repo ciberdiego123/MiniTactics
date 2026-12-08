@@ -52,7 +52,7 @@ func test_mend_can_target_the_caster() -> void:
 
 
 func test_range_ignores_rocks() -> void:
-	# There is no line of sight yet: rocks don't block spells.
+	# in_range only checks the distance; line of sight is checked by can_cast (see test_sight.gd).
 	var u = caster(["Firebolt"])
 	m.obstacles[Vector2i(6, 5)] = true
 	assert_true(m.in_range(u, "Firebolt", Vector2i(7, 5)))

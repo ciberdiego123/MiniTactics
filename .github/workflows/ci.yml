@@ -49,8 +49,8 @@ jobs:
           path: test_results.xml
           if-no-files-found: ignore
 
-      - name: Smoke test (auto-play a full game)
-        run: timeout 300 godot --headless --path . --script res://ci/smoke_autoplay.gd
+      - name: Smoke test (auto-play every level)
+        run: timeout 600 godot --headless --path . --script res://ci/smoke_autoplay.gd
 
   build:
     name: Build ${{ matrix.preset }}
