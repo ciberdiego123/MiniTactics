@@ -145,6 +145,7 @@ var preview_spell := ""  # spell button under the mouse: its range is shown on t
 var card_layer: Control  # dimmed overlay holding the unit card
 var card_box: CenterContainer
 var card_unit = null  # unit whose card is open
+var pause_layer: Control  # pause menu: resume, restart, level select, quit
 var selected_style: StyleBoxFlat
 var ui_dirty := false
 var roster := {}  # unit name -> team, for colouring the log
@@ -899,7 +900,7 @@ func on_game_over(victory: bool) -> void:
 # ---------------------------------------------------------------- monster AI
 
 func wait(t: float) -> void:
-	await get_tree().create_timer(t).timeout
+	await get_tree().create_timer(t, false).timeout  # false: stops while paused
 
 
 func alive(u) -> bool:
@@ -1127,37 +1128,32 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_ESCAPE:
 					go_to_menu()
 			return
+		if event.keycode == KEY_ESCAPE:
+			if selected_spell != "":
+				selected_spell = ""
+				refresh_ui()
+			else:
+				open_pause()
+			return
 		if not hero_can_act():
 			return
 		match event.keycode:
 			KEY_SPACE:
 				end_turn()
-			KEY_ESCAPE:
-				selected_spell = ""
-				refresh_ui()
 			KEY_A, KEY_Z, KEY_E:
 				var i: int = SPELL_KEYS.find(event.keycode)
 				if i < current().spells.size():
 					select_spell(current().spells[i])
 	elif event is InputEventMouseButton and event.pressed:
 		hide_intro()
-		var g := s2g(get_local_mouse_position())
-		var clicked = unit_at(g) if in_bounds(g) else null
-		if event.button_index == MOUSE_BUTTON_RIGHT:
-			# Right-click cancels the selected spell, or opens the card of a unit.
-			if selected_spell != "":
-				selected_spell = ""
-				refresh_ui()
-			elif clicked != null:
-				open_card(clicked)
+		# Unit cards open from the portraits only, never from the board.
+		if not hero_can_act():
 			return
-		if event.button_index != MOUSE_BUTTON_LEFT:
-			return
-		if not hero_can_act() or (selected_spell == "" and clicked != null):
-			if clicked != null:  # no spell to cast: clicking a unit shows its card
-				open_card(clicked)
-			return
-		on_click(g)
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			on_click(s2g(get_local_mouse_position()))
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			selected_spell = ""
+			refresh_ui()
 
 
 func select_spell(sname: String) -> void:
@@ -1200,6 +1196,7 @@ func on_click(g: Vector2i) -> void:
 
 
 func restart_level() -> void:
+	get_tree().paused = false
 	get_tree().reload_current_scene()
 
 
@@ -1208,11 +1205,31 @@ func next_level() -> void:
 	if c == null or not game_over or not c.is_cleared(level_index) or level_index + 1 >= c.level_count():
 		return
 	c.level = level_index + 1
+	get_tree().paused = false
 	get_tree().reload_current_scene()
 
 
 func go_to_menu() -> void:
+	get_tree().paused = false
 	get_tree().change_scene_to_file("res://menu.tscn")
+
+
+## Pauses the fight and shows the pause menu.
+func open_pause() -> void:
+	if pause_layer == null or game_over:
+		return
+	close_card()
+	hide_spell_tip()
+	hide_intro()
+	pause_layer.visible = true
+	get_tree().paused = true
+
+
+func close_pause() -> void:
+	if pause_layer == null:
+		return
+	pause_layer.visible = false
+	get_tree().paused = false
 
 
 # ---------------------------------------------------------------- board look
@@ -1317,7 +1334,7 @@ func build_ui() -> void:
 	lvp.add_child(lv)
 	lv.add_child(UI.label("LEVEL %d" % (level_index + 1), 11, UI.UI_GOLD, true))
 	lv.add_child(UI.label(level_data.get("name", ""), 17, UI.TEXT, true))
-	var mb := UI.button("Levels", go_to_menu, 90)
+	var mb := UI.button("Menu  (Esc)", open_pause, 110)
 	mb.custom_minimum_size.y = 28
 	mb.add_theme_font_size_override("font_size", 13)
 	mb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -1355,7 +1372,7 @@ func build_ui() -> void:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 5)
-	for row in [["Click", "Move / cast"], ["A  Z  E", "Select spell"], ["Esc", "Cancel spell"], ["Space", "End turn"], ["R-click", "Unit details"]]:
+	for row in [["Click", "Move / cast"], ["A  Z  E", "Select spell"], ["Esc", "Cancel / pause"], ["Space", "End turn"], ["Portrait", "Unit details"]]:
 		grid.add_child(key_badge(row[0]))
 		grid.add_child(UI.label(row[1], 13, Color(0.75, 0.77, 0.85)))
 	hp.add_child(grid)
@@ -1439,6 +1456,55 @@ func build_ui() -> void:
 	card_box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	card_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card_layer.add_child(card_box)
+
+	build_pause_menu(root)
+
+
+## The pause menu keeps working while the rest of the game is paused.
+func build_pause_menu(root: Control) -> void:
+	pause_layer = Control.new()
+	pause_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pause_layer.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
+	pause_layer.visible = false
+	root.add_child(pause_layer)
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0, 0, 0, 0.55)
+	pause_layer.add_child(dim)
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pause_layer.add_child(cc)
+	var p := PanelContainer.new()
+	var ps := UI.panel_style(Color(0.08, 0.09, 0.12, 0.97), UI.UI_GOLD, 2, 14)
+	ps.set_content_margin_all(24)
+	p.add_theme_stylebox_override("panel", ps)
+	cc.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	var t := UI.label("PAUSED", 34, UI.TEXT, true)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.add_theme_color_override("font_outline_color", Color.BLACK)
+	t.add_theme_constant_override("outline_size", 6)
+	v.add_child(t)
+	var sub_ := UI.label("Level %d  ·  %s" % [level_index + 1, level_data.get("name", "")], 14, UI.MUTED)
+	sub_.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub_)
+	var resume := UI.button("Resume  (Esc)", close_pause, 240)
+	var sc := Shortcut.new()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	sc.events = [esc]
+	resume.shortcut = sc
+	resume.shortcut_in_tooltip = false
+	v.add_child(resume)
+	v.add_child(UI.button("Restart level", restart_level, 240))
+	v.add_child(UI.button("Quit to level select", go_to_menu, 240))
+	v.add_child(UI.button("Quit game", func(): get_tree().quit(), 240))
+	var note := UI.label("Leaving or restarting loses this fight's progress.", 12, UI.MUTED)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(note)
 
 
 func key_badge(text: String) -> PanelContainer:
@@ -1806,7 +1872,7 @@ func update_unit_tip() -> void:
 		var cd: int = un.cooldowns.get(sn, 0)
 		names.append(sn if cd == 0 else "%s [color=#e0b060](%d)[/color]" % [sn, cd])
 	t += "\n[color=#c8cad4]%s[/color]" % "  ·  ".join(names)
-	t += "\n[color=#8a8f9e]Right-click for details[/color]"
+	t += "\n[color=#8a8f9e]Click its portrait for details[/color]"
 	if t != unit_tip_label.text:
 		unit_tip_label.text = t
 		unit_tip.reset_size()

@@ -82,7 +82,7 @@ Every character also gets an idle "breathing" bob, a wind-up pose before attacki
 
 ## Info screens
 
-- **Unit card:** click any unit to see its portrait, role, HP/AP/MP, every spell with its cost, range, area, damage, effect and cooldown, and its active status effects.
+- **Unit card:** click a unit's portrait (turn bar or action bar) to see its portrait, role, HP/AP/MP, every spell with its cost, range, area, damage, effect and cooldown, and its active status effects.
 - **Spell tooltips:** hover a spell button. When aiming, the area shape is previewed on the board.
 - **Bestiary:** a menu page listing every hero and monster you have met, with stats, spells and a line of lore.
 
@@ -100,4 +100,4 @@ Every character also gets an idle "breathing" bob, a wind-up pose before attacki
 1. **Levels and looks** *(done)*. Roles and levels as data, the campaign (title screen, level select, unlocks, save), the 7 levels with their own boards, and the new drawn characters with idle and attack animations. New roles only have their first spells: see `data/roles.gd`.
 2. **Mechanics** *(done)*. Line of sight, cooldowns, area of effect, push and pull, dash, status effects, the full spell sets (except Orrin's summons), the new AI behaviours (skeletons kite, the shaman hides, heals and shields, beetles charge and explode, King Gloop slams), and a first balance pass.
 3. **Summons, traps and the boss** *(done)*. Orrin's turret and traps, King Gloop's Spawn and the Slimelets, AI for summons, traps triggered by moves, pushes and dashes.
-4. **Info** *(done)*. Unit card (click, right-click or I), spell tooltips with a range diagram and the range shown on the board, and the bestiary on the title screen (silhouettes for roles not met yet).
+4. **Info** *(done)*. Unit card (click a portrait in the turn bar or action bar, or press I), spell tooltips with a range diagram and the range shown on the board, and the bestiary on the title screen (silhouettes for roles not met yet).
