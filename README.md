@@ -88,7 +88,8 @@ was installed with `winget install GodotEngine.GodotEngine`.
 | Left click | Move to a blue tile / cast on a target |
 | A, Z, E | Select the first / second / third spell (tiles in range turn red) |
 | Right click / Esc | Cancel spell |
-| Right click a unit (or click it, or its portrait) | Open its unit card |
+| Esc (no spell selected) or the **Menu** button | Pause: resume, restart the level, quit to the level select or quit the game |
+| Click a portrait (turn bar or action bar) | Open that unit's card |
 | I | Unit card of the unit under the mouse (or the active one) |
 | Space | End turn |
 | R | Replay the level after the fight ends |
@@ -97,8 +98,8 @@ was installed with `winget install GodotEngine.GodotEngine`.
 
 Hover over a reachable tile to preview the path, and over a unit for a quick look at its
 stats. The top bar shows the round and the turn order, the bottom bar the active unit,
-its AP/MP and spells. The combat log is at the bottom left, and the **Levels** button at the
-top left goes back to the level select.
+its AP/MP and spells. The combat log is at the bottom left, and the **Menu** button at the
+top left pauses the fight.
 
 ### Info screens
 

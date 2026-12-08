@@ -104,3 +104,20 @@ func test_death_of_the_first_unit_in_the_order() -> void:
 	m.end_turn()  # new round
 	assert_same(m.current(), b, "B now opens the round")
 	assert_eq(m.round_num, 2)
+
+
+# ---------------------------------------------------------------- escape and pause
+
+func esc_event() -> InputEventKey:
+	var e := InputEventKey.new()
+	e.keycode = KEY_ESCAPE
+	e.pressed = true
+	return e
+
+
+func test_escape_cancels_the_selected_spell_first() -> void:
+	m.selected_spell = a.spells[0]
+	m._unhandled_input(esc_event())
+	assert_eq(m.selected_spell, "")
+	m._unhandled_input(esc_event())  # nothing selected: opens the pause menu (no UI here)
+	assert_eq(m.selected_spell, "")
