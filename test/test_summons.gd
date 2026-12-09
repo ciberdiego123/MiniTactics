@@ -144,6 +144,36 @@ func test_pushing_onto_a_trap_springs_it() -> void:
 	assert_eq(m.traps.size(), 0)
 
 
+func test_pulling_across_a_trap_springs_it() -> void:
+	m.resolve(orrin, "Snare Trap", Vector2i(3, 1))
+	var thorne = H.add_unit(m, "Thorne", 0, Vector2i(1, 1), ["Hook"])
+	assert_true(m.can_cast_on(thorne, "Hook", foe.pos))
+	m.resolve(thorne, "Hook", foe)  # pulled from (5,1) toward (2,1), crosses the trap at (3,1)
+	assert_eq(foe.pos, Vector2i(3, 1), "the pull stops on the trap")
+	assert_eq(m.traps.size(), 0)
+	assert_lt(foe.hp, 100)
+	assert_eq(foe.mp, 0)
+
+
+func test_dashing_across_a_trap_stops_the_charge() -> void:
+	m.resolve(orrin, "Snare Trap", Vector2i(7, 5))
+	var brute = H.add_unit(m, "Brute", 1, Vector2i(8, 5), ["Charge"], 50)
+	assert_eq(m.dash_stop(brute, orrin.pos), Vector2i(7, 5))
+	m.resolve(brute, "Charge", orrin)  # would land on (6,5), but the trap at (7,5) is in the way
+	assert_eq(brute.pos, Vector2i(7, 5))
+	assert_eq(m.traps.size(), 0)
+	assert_lt(brute.hp, 50)
+	assert_eq(orrin.hp, orrin.max_hp, "snared before reaching its target: no hit")
+
+
+func test_dashing_without_a_trap_lands_next_to_the_target() -> void:
+	var brute = H.add_unit(m, "Brute", 1, Vector2i(8, 5), ["Charge"], 50)
+	assert_eq(m.dash_stop(brute, orrin.pos), Vector2i(6, 5))
+	m.resolve(brute, "Charge", orrin)
+	assert_eq(brute.pos, Vector2i(6, 5))
+	assert_lt(orrin.hp, orrin.max_hp)
+
+
 func test_traps_go_when_their_owner_dies() -> void:
 	H.add_unit(m, "Other hero", 0, Vector2i(0, 9))
 	m.resolve(orrin, "Snare Trap", Vector2i(5, 3))
