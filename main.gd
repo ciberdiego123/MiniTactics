@@ -353,6 +353,25 @@ func dash_tile(from: Vector2i, to: Vector2i) -> Vector2i:
 	return to - step_toward(from, to)
 
 
+## Where a dash of u toward g really ends: on the first enemy trap along the way,
+## else on the landing tile next to the target.
+func dash_stop(u, g: Vector2i) -> Vector2i:
+	var land := dash_tile(u.pos, g)
+	var d := step_toward(u.pos, g)
+	var p: Vector2i = u.pos
+	while p != land:
+		p += d
+		if enemy_trap_at(p, u):
+			return p
+	return land
+
+
+## Is there a trap at g that would catch u?
+func enemy_trap_at(g: Vector2i, u) -> bool:
+	var tr = trap_at(g)
+	return tr != null and tr["team"] != u.team
+
+
 ## Can u cast the spell at tile g from where it stands? Checks AP, cooldown, range,
 ## straight line, line of sight and the landing tile of a dash. (What must be standing
 ## on g is checked by target_ok.)
@@ -543,7 +562,7 @@ func cast(caster, sname: String, target) -> void:
 			create_tween().tween_property(caster, "pose", 0.0, 0.2)
 	elif s.get("dash", false):
 		# Dash along the line, then strike.
-		var land := g2s(dash_tile(caster.pos, g))
+		var land := g2s(dash_stop(caster, g))
 		var tw := create_tween()
 		tw.tween_property(caster, "pose", 1.0, 0.1)
 		tw.tween_property(caster, "vis", land, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -590,9 +609,11 @@ func resolve(caster, sname: String, target) -> void:
 		lay_trap(caster, sname, g)
 		return
 	if s.get("dash", false) and units.has(caster):
-		caster.pos = dash_tile(caster.pos, g)
+		caster.pos = dash_stop(caster, g)
 		place(caster)
-		trigger_trap(caster)
+		if trigger_trap(caster) and (not units.has(caster) or dist(caster.pos, g) > 1):
+			log_msg("%s's %s ends on the trap." % [caster.name, sname])
+			return  # snared before reaching the target: no hit
 	var amount := 0
 	if s["amt"][1] > 0:
 		amount = rng.randi_range(s["amt"][0], s["amt"][1])
@@ -785,8 +806,7 @@ func push(u, from: Vector2i, n: int) -> int:
 			break
 		u.pos = nxt
 		moved += 1
-		var tr = trap_at(nxt)
-		if tr != null and tr["team"] != u.team:
+		if enemy_trap_at(nxt, u):
 			place(u)
 			return 0  # caught by a trap: the push ends here
 	place(u)
@@ -801,6 +821,8 @@ func pull(u, to: Vector2i) -> void:
 		if obstacles.has(nxt) or unit_at(nxt) != null:
 			break
 		u.pos = nxt
+		if enemy_trap_at(nxt, u):
+			break  # caught by a trap: the pull ends here
 	place(u)
 
 
